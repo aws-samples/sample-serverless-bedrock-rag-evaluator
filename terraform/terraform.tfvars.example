@@ -1,0 +1,15 @@
+aws_region                  = "us-east-1"
+project_name                = "rag-evaluation"
+knowledge_base_id           = "YOUR_KNOWLEDGE_BASE_ID"
+evaluator_model             = "mistral.mistral-large-2402-v1:0"
+generator_model             = "anthropic.claude-3-sonnet-20240229-v1:0"
+synthetic_model             = "meta.llama3-70b-instruct-v1:0"
+max_synthetic_chunks        = 20
+opensearch_collection_name  = "YOUR_OPENSEARCH_COLLECTION_NAME"
+
+evaluation_metrics = [
+  "Builtin.Correctness",
+  "Builtin.Completeness",
+  "Builtin.Helpfulness",
+  "Builtin.Faithfulness"
+]

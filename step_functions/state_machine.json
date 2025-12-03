@@ -1,0 +1,154 @@
+{
+  "Comment": "Enhanced RAG Evaluation Pipeline with Optional Synthetic Data Generation",
+  "StartAt": "CheckMode",
+  "States": {
+    "CheckMode": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.mode",
+          "StringEquals": "synthetic",
+          "Next": "GenerateSyntheticData"
+        },
+        {
+          "Variable": "$.mode",
+          "StringEquals": "evaluation",
+          "Next": "CreateEvaluationJob"
+        }
+      ],
+      "Default": "CreateEvaluationJob"
+    },
+    "GenerateSyntheticData": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${synthetic_lambda_arn}",
+        "Payload": {
+          "action": "generate",
+          "source_bucket.$": "$.source_bucket",
+          "source_prefix.$": "$.source_prefix",
+          "output_bucket.$": "$.output_bucket",
+          "output_prefix": "datasets/",
+          "model_id.$": "$.synthetic_model_id",
+          "max_chunks.$": "$.max_chunks",
+          "schema_type.$": "$.schema_type"
+        }
+      },
+      "ResultPath": "$.synthetic_result",
+      "Next": "PrepareEvaluationInput"
+    },
+    "PrepareEvaluationInput": {
+      "Type": "Pass",
+      "Parameters": {
+        "knowledge_base_id.$": "$.knowledge_base_id",
+        "input_data_uri.$": "$.synthetic_result.Payload.body.dataset_uri",
+        "output_path.$": "$.output_path",
+        "evaluation_type.$": "$.evaluation_type",
+        "evaluator_model.$": "$.evaluator_model",
+        "generator_model.$": "$.generator_model",
+        "metrics.$": "$.metrics",
+        "num_results.$": "$.num_results",
+        "search_type.$": "$.search_type"
+      },
+      "Next": "CreateEvaluationJob"
+    },
+    "CreateEvaluationJob": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${lambda_function_arn}",
+        "Payload": {
+          "action": "create_evaluation",
+          "knowledge_base_id.$": "$.knowledge_base_id",
+          "input_data_uri.$": "$.input_data_uri",
+          "output_path.$": "$.output_path",
+          "evaluation_type.$": "$.evaluation_type",
+          "evaluator_model.$": "$.evaluator_model",
+          "generator_model.$": "$.generator_model",
+          "metrics.$": "$.metrics",
+          "num_results.$": "$.num_results",
+          "search_type.$": "$.search_type"
+        }
+      },
+      "ResultPath": "$.evaluation_job",
+      "Next": "WaitForCompletion"
+    },
+    "WaitForCompletion": {
+      "Type": "Wait",
+      "Seconds": 30,
+      "Next": "CheckJobStatus"
+    },
+    "CheckJobStatus": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${lambda_function_arn}",
+        "Payload": {
+          "action": "check_status",
+          "job_arn.$": "$.evaluation_job.Payload.body.job_arn"
+        }
+      },
+      "ResultPath": "$.status_check",
+      "Next": "EvaluateStatus"
+    },
+    "EvaluateStatus": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.status_check.Payload.body.status",
+          "StringEquals": "Completed",
+          "Next": "GetResults"
+        },
+        {
+          "Variable": "$.status_check.Payload.body.status",
+          "StringEquals": "Failed",
+          "Next": "JobFailed"
+        },
+        {
+          "Variable": "$.status_check.Payload.body.status",
+          "StringEquals": "Stopped",
+          "Next": "JobStopped"
+        }
+      ],
+      "Default": "WaitForCompletion"
+    },
+    "GetResults": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${lambda_function_arn}",
+        "Payload": {
+          "action": "get_results",
+          "output_path.$": "$.output_path",
+          "job_arn.$": "$.evaluation_job.Payload.body.job_arn"
+        }
+      },
+      "ResultPath": "$.results",
+      "Next": "EvaluationComplete"
+    },
+    "EvaluationComplete": {
+      "Type": "Pass",
+      "Result": {
+        "status": "SUCCESS",
+        "message": "RAG evaluation completed successfully"
+      },
+      "End": true
+    },
+    "JobFailed": {
+      "Type": "Pass",
+      "Result": {
+        "status": "FAILED",
+        "message": "RAG evaluation job failed"
+      },
+      "End": true
+    },
+    "JobStopped": {
+      "Type": "Pass",
+      "Result": {
+        "status": "STOPPED",
+        "message": "RAG evaluation job was stopped"
+      },
+      "End": true
+    }
+  }
+}
